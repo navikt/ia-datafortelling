@@ -45,10 +45,21 @@ evt med andre måter som forklart [på uv sine nettsider](https://docs.astral.sh
 Om ønskelig kan uv også installere og [håndtere forskjellige Python versjoner for deg](https://docs.astral.sh/uv/guides/install-python/).
 
 ## Git pre-commit hooks
-Installer git pre-commit hooks med
+
+Kjør dette én gang per arbeidskopi, fra roten av repoet i en vanlig terminal
+utenfor cplt:
+
 ```bash
-uv run pre-commit install
+uv run --frozen pre-commit install --install-hooks
 ```
+
+Kommandoen installerer Git-hooken og sjekkene i
+[`.pre-commit-config.yaml`](.pre-commit-config.yaml). Deretter kjører Git
+pre-commit automatisk ved `git commit`. Sjekken `detect-private-key` ser etter
+private nøkler i filene du skal committe og trenger ingen separat installasjon.
+
+Hvis du får `Executable detect-private-key not found` i cplt, prøv samme
+sjekk i en vanlig terminal før du feilsøker installasjonen.
 
 ## Sett opp virtuelt miljø
 Avhengigheter og oppsettet av prosjektet er definert i [pyproject.toml](pyproject.toml), denne og [uv.lock](uv.lock) brukes av uv for å lage det i virtuelle miljøet.
@@ -67,29 +78,22 @@ Datafortellingene renderes og lastes opp til NADA med [main.py](main.py). Ferdig
 2. Kjør `uv run main.py` for å rendere alle datafortellingene. Kjører du scriptet lokalt på maskinen vil det feile ved opplastning, men det er uproblematisk.
 3. Åpne output filen i [index.html](pages/index.html) i en nettleser.
 
-## Bygg datafortellinger i docker lokalt
-For å teste at datafortellingen kjører i docker lokalt må man supplere docker-imaget med en Application Default Credentials (ADC) fil. Denne genererer man på forhånd og limer inn i variabelen `ADC` i scriptet.
+## Bygg og test imaget lokalt
 
-0. Sett `ENV CPU=arm64` i Dockerfile om du kjører lokalt på Apple Silicon Mac
+Bygget henter Chainguard-imagene fra Navs containerregister. Du trenger tilgang
+til registeret for å bygge. Røyktesten kjører uten nettverk og bruker syntetiske
+data. Den sjekker at Quarto kan skrive til cache, importere prosjektpakken og
+rendre en figur, uten BigQuery eller opplasting til NADA.
 
-1. Sett riktig prosjekt for gcloud
+På Apple Silicon med Colima: Bruk 12 GiB minne hvis maskinen har nok RAM.
+Røyktesten gikk tom for minne med 8 GiB, men bestod med 12 GiB under
+`linux/amd64`-emulering. Hvis Colima allerede kjører, stopp den med
+`colima stop` og start den igjen med `colima start --memory 12`.
+
+Kjør fra roten av repoet:
 ```bash
-gcloud config set project <PROSJEKT>
-```
-
-2. Generer ADC
-```bash
-gcloud auth application-default login
-```
-
-3. eksporter path til `ADC` (output fra kommando over)
-```bash
-export ADC=path/til/adc.json
-```docker 
-
-4. Kjør docker imaget, med ADC filen som et volume. -e `LOCAL=1` Gjør så python scriptet main.py ikke laster opp til NADA.
-```bash
-docker run -e GOOGLE_APPLICATION_CREDENTIALS=/tmp/keys/adc.json -v $ADC:/tmp/keys/adc.json:ro datafortelling
+docker build --platform linux/amd64 -t ia-datafortelling:local . &&
+  sh tests/quarto-image-smoke.sh ia-datafortelling:local
 ```
 
 ## Kjør kun én datafortelling
@@ -131,7 +135,9 @@ Ved oppdatering av Python må versjonstallet oppdateres flere steder. Python sin
 
 Om du vil oppdatere versjonen av python bør den oppdateres i:
 1. [.python-version](.python-version) (Hvilken python versjon som vil bli brukt av uv og må oppdateres ved versjonsendring)
-2. Versjonen som brukes i [Dockerfile](Dockerfile) bør være det samme som i [.python-version](.python-version)
+2. Bruk samme Python-serie i begge Chainguard-taggene i [Dockerfile](Dockerfile).
+   Bygget sjekker at begge imagene har samme patchversjon. Den lokale pinnen i
+   `.python-version` trenger ikke følge hver patch i imagene.
 3. Om versjonsnummeret endres til noe som er utenfor kravet i [pyproject.toml](pyproject.toml) må det også oppdateres.
 4. Kjør `uv lock --check` for å sjekke om lock-filen er oppdatert, om ikke vil `uv sync`oppdatere den.
 
